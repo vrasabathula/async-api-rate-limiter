@@ -1,0 +1,17 @@
+window_seconds: 60
+default_tier: standard
+tiers:
+  standard:
+    requests: 100
+  premium:
+    requests: 500
+endpoint_policies:
+  - name: write
+    methods: [POST, PUT, PATCH, DELETE]
+    path_prefix: /items
+    requests: 20
+  - name: read
+    methods: [GET]
+    path_prefix: /items
+    requests: 100
+max_tracked_keys: 10000
