@@ -68,3 +68,22 @@ tightest bucket header, or whether 503 under memory pressure is appropriate.
 Record your own reasoning and any change/test you made. Do not claim the
 AI's review as your personal disagreement unless you actually evaluated it.
 Speak in your own words on video rather than reading an AI-authored script.
+
+
+## Live demo iteration
+
+User asked how to demonstrate API rate capture and telemetry without presenting
+test cases. Added a separate opt-in `examples.telemetry_app` with a localhost
+dashboard, real HTTP traffic controls, an actual response observer, bounded
+telemetry, and JSON export. Keeping this in the demo adapter avoids exposing
+unauthenticated telemetry in the normal app.
+
+Verified with a real Uvicorn server and HTTP requests: 550 premium GETs,
+30 normal GETs, and 25 standard POSTs produced 605 completed responses,
+550 admitted, and 55 HTTP 429; server/store counts matched. The last rejection
+reported `endpoint:write` with Retry-After, and the response and limiter p95
+metrics were populated. Two additional automated telemetry tests pass
+(36 total); Ruff and JavaScript syntax check passed. The environment's
+Chromium executable is missing its browser binary, so an actual browser
+render/click/download could not be verified here. The live API and telemetry
+JSON were verified separately.

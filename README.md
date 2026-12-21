@@ -35,6 +35,52 @@ curl -i -X POST -H "Authorization: Bearer demo-standard-key" http://127.0.0.1:80
 curl -i http://127.0.0.1:8000/health
 ```
 
+## Live browser demonstration (no tests required)
+
+Stop the default server if it is running. Start the opt-in **local telemetry demo**
+using the same virtual environment (PowerShell):
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn examples.telemetry_app:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+On macOS/Linux, replace the Python path with `.venv/bin/python`. Open
+`http://127.0.0.1:8000/demo` in your browser. There is no separate frontend build.
+
+1. On a fresh process with the default YAML, click **Run noisy-neighbor scenario**.
+   It sends 550 real premium GETs and interleaves 30 standard GETs. Expect 500
+   premium admissions, 50 HTTP 429 responses, and all 30 standard requests admitted.
+2. Click **Run write-limit scenario**. It sends 25 POSTs from a second standard
+   org. Expect 20 admissions and 5 HTTP 429s with policy `endpoint:write`.
+3. Observe actual server-side response counts, tenant isolation, 60-second traffic
+   history, p95 limiter decision time (including lock acquisition), p95 server
+   response time, quota state size, remaining quota, policy and Retry-After.
+   After both scenarios on a fresh process, totals should be 605 responses,
+   550 admitted and 55 HTTP 429. Latency varies by machine and workload.
+4. Use **Capture telemetry JSON** to save the actual telemetry snapshot, or open
+   `http://127.0.0.1:8000/demo/telemetry` to inspect it directly. The browser
+   also lets you send single premium or standard GETs. No synthetic counter
+   increments: the server records observed HTTP responses as they complete.
+
+Wait for the rolling window to expire or restart before repeating a full clean
+demo; clicking a scenario again does not reset the enforced quotas.
+The dashboard and its polling endpoint are read-only, excluded from quotas
+and telemetry, and exist **only** in the opt-in example app. Keep that server
+bound to loopback; public demo tokens are not production authentication.
+Do not enable the demo on ECS or other shared infrastructure.
+
+Telemetry is process-local too: fixed demo-organization aggregate counters
+plus a bounded 2,000-response sample, with a 60-second time chart and sampled
+p95s. The chart may undercount if its sample fills at high traffic rates; the
+cumulative totals remain exact for recorded responses. Admission is distinct
+from HTTP success: an admitted request can still return a handler error.
+The response metric times the inner ASGI call, not client/network latency,
+and the observed Retry-After value is not a countdown. Export a JSON snapshot
+before restarting if you want to retain evidence. This is a functional
+demonstration, not a benchmark or SLA guarantee.
+
+## Terminal demonstration (optional)
+
 For a repeatable live demonstration, **restart the server to clear demo quota state**,
 then run in the second terminal:
 

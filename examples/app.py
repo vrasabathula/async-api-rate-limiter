@@ -1,9 +1,11 @@
 """Local demonstration ONLY. The three demo credentials are intentionally public."""
 
 import os
+from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -34,13 +36,45 @@ class DemoIdentityMiddleware:
         await self.app(scope, receive, send)
 
 
-def create_app(config: RateLimitConfig | None = None) -> FastAPI:
+def create_app(config: RateLimitConfig | None = None, *, demo_telemetry: bool = False) -> FastAPI:
     if config is None:
         config = load_config(os.environ.get("RATE_LIMIT_CONFIG", str(DEFAULT_CONFIG)))
+    if demo_telemetry:
+        config = config.model_copy(update={
+            "exempt_paths": list(set(config.exempt_paths) | {"/demo", "/demo/telemetry"})
+        })
     limiter = InMemorySlidingWindowLimiter(config)
     app = FastAPI(title="Rate Limiter — Local Demo", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.limiter = limiter
     app.add_middleware(RateLimitMiddleware, limiter=limiter)
+    if demo_telemetry:
+        from examples.telemetry import DemoTelemetry, DemoTelemetryMiddleware
+
+        telemetry = DemoTelemetry()
+        app.add_middleware(DemoTelemetryMiddleware, telemetry=telemetry)
+
+        @app.get("/demo", response_class=HTMLResponse)
+        async def dashboard():
+            return HTMLResponse(
+                Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8"),
+                headers={"Cache-Control": "no-store"},
+            )
+
+        @app.get("/demo/telemetry")
+        async def telemetry_snapshot():
+            snapshot = telemetry.snapshot()
+            for org in snapshot["by_org"]:
+                if org["org"] == "unidentified":
+                    org.update(tier=None, quota=None)
+                else:
+                    tier = config.tier_for(org["org"])
+                    org.update(tier=tier, quota=config.tiers[tier].requests)
+            return JSONResponse(
+                {**snapshot, "window_seconds": config.window_seconds,
+                 "store": asdict(await limiter.stats())},
+                headers={"Cache-Control": "no-store"}
+            )
+
     # Starlette runs the most recently added user middleware first.
     app.add_middleware(DemoIdentityMiddleware)
 

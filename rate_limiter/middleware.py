@@ -1,6 +1,7 @@
 """Framework-independent, pure ASGI rate-limiting middleware."""
 
 import json
+import time
 from collections.abc import Callable
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -64,7 +65,12 @@ class RateLimitMiddleware:
                     limit=policy.limit_for(tier_name), policy=f"endpoint:{policy.name}"
                 ))
 
+        started = time.perf_counter()
         decision = await self.limiter.check(buckets)
+        # Request-scoped metadata for trusted outer telemetry/monitoring adapters.
+        scope.setdefault("state", {})["rate_limit_observation"] = (
+            decision, (time.perf_counter() - started) * 1000
+        )
         if decision.capacity_exhausted:
             await self._respond(send, 503, {
                 "error": {

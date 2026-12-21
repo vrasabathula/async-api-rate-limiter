@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>API Rate Limiter · Live Demo</title>
+<style>
+:root{color-scheme:light;font-family:Inter,system-ui,-apple-system,sans-serif;color:#182536;background:#f3f6f9;
+--ink:#182536;--muted:#607185;--line:#dce4ed;--green:#118456;--red:#bf4751;--blue:#225ac7}
+*{box-sizing:border-box}body{margin:0}main{max-width:1280px;margin:0 auto;padding:32px 24px 60px}
+header{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:24px}
+h1{font-size:27px;letter-spacing:-.7px;margin:0 0 4px}h2{font-size:16px;margin:0 0 14px}p{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
+.live{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--green);white-space:nowrap}
+.dot{width:9px;height:9px;background:var(--green);border-radius:50%}.offline{color:var(--red)}
+.panel{background:white;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 2px #18253609}
+.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+button,a.download{font-family:inherit;font-weight:600;letter-spacing:.01em;padding:10px 14px;border-radius:7px;border:1px solid var(--line);background:white;color:var(--ink);cursor:pointer;text-decoration:none;font-size:13px}
+button.primary{background:var(--blue);color:white;border-color:var(--blue)}button:disabled{opacity:.45;cursor:not-allowed}
+.status{margin-top:12px;font-size:13px;color:var(--muted);min-height:20px}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:16px 0}
+.metric{padding:16px}.metric span{font-size:12px;color:var(--muted);display:block;margin-bottom:9px}
+.metric strong{font-size:30px;letter-spacing:-1px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.green{color:var(--green)}.red{color:var(--red)}
+.grid{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin-bottom:16px}
+.chart{display:flex;align-items:flex-end;gap:2px;height:142px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(to top,transparent 0,transparent 34px,#e8edf3 35px,#e8edf3 36px);margin:20px 0 6px}
+.bar{flex:1;display:flex;flex-direction:column-reverse;justify-content:flex-start;min-width:0;height:100%}
+.bar span{width:100%;min-height:0;border-radius:1px}.b-allowed{background:#39a477}.b-reject{background:#d66b74}.b-other{background:#b3beca}
+.legend,.chart-labels{display:flex;gap:16px;justify-content:space-between;font-size:12px;color:var(--muted);align-items:center}
+.legend{justify-content:flex-start}.legend i{width:9px;height:9px;display:inline-block;margin-right:4px;border-radius:2px}
+.rejection{border-radius:8px;background:#fff3f4;border:1px solid #f2d3d7;padding:14px;margin-top:12px}
+.rejection strong{font-size:20px;color:var(--red)}.rejection p{margin-top:5px;overflow-wrap:anywhere}
+.store{display:flex;justify-content:space-between;font-size:13px;margin-top:16px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums;text-align:left}
+th{color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}td,th{padding:11px 8px;border-bottom:1px solid #edf1f5}
+td:first-child,th:first-child{padding-left:0}tr:last-child td{border-bottom:0}td.status-code{font-weight:700}.table-wrap{overflow-x:auto}
+.section-title{display:flex;justify-content:space-between;align-items:center;gap:12px}.section-title h2{margin:0}
+.section-title small{color:var(--muted);font-size:12px}
+.empty{color:var(--muted);padding:20px 0}
+footer{margin-top:16px;color:var(--muted);font-size:12px;line-height:1.5}
+@media(max-width:850px){main{padding:20px 14px}.kpis{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.metric strong{font-size:25px}}
+</style>
+</head>
+<body><main>
+<header><div><h1>API rate limiter</h1><p>Live traffic and server-side quota decisions · single local worker</p></div>
+<div class="live" id="connection"><span class="dot"></span><span id="connection-label">Connecting</span></div></header>
+<section class="panel">
+<h2>Live traffic demonstration</h2>
+<p>Start on a fresh server. Send 550 premium reads alongside 30 normal reads, then exercise the separate write policy.</p>
+<div class="controls">
+<button id="burst" class="primary">Run noisy-neighbor scenario</button>
+<button id="writes">Run write-limit scenario</button>
+<button id="premium">Send premium GET</button>
+<button id="standard">Send standard GET</button>
+<a class="download" href="/demo/telemetry" download="rate-limit-telemetry.json">Capture telemetry JSON</a>
+</div>
+<div class="status" id="run-status" role="status">Ready · quota windows expire naturally after 60 seconds.</div>
+</section>
+<section class="kpis" aria-label="Aggregate server telemetry">
+<div class="panel metric"><span>Total responses</span><strong id="requests">0</strong></div>
+<div class="panel metric"><span>Middleware admitted</span><strong class="green" id="admitted">0</strong></div>
+<div class="panel metric"><span>HTTP 429</span><strong class="red" id="rate_limited">0</strong></div>
+<div class="panel metric"><span>Response p95 · ms</span><strong id="response-p95">—</strong></div>
+<div class="panel metric"><span>Limiter p95 · ms</span><strong id="limiter-p95">—</strong></div>
+</section>
+<div class="grid">
+<section class="panel">
+<div class="section-title"><h2>Responses per second</h2><small id="sample-size">Last 60 seconds</small></div>
+<div class="chart" id="chart" role="img" aria-label="Requests by decision in the last 60 seconds"></div>
+<div class="chart-labels"><span>60s ago</span><span id="peak-label">Peak: 0/s</span><span>Now</span></div>
+<div class="legend" style="margin-top:12px"><span><i class="b-allowed"></i>Admitted</span><span><i class="b-reject"></i>429</span><span><i class="b-other"></i>Other</span></div>
+</section>
+<section class="panel">
+<h2>Latest rate-limit decision</h2><p id="latest-org">No rejected request yet.</p>
+<div class="rejection"><strong id="latest-status">—</strong><p id="latest-policy">Policy: —</p><p id="latest-retry">Retry-After: —</p></div>
+<div class="store"><span>Tracked quota keys</span><b id="tracked-keys">0</b></div>
+<div class="store"><span>Stored timestamps</span><b id="tracked-events">0</b></div>
+</section>
+</div>
+<section class="panel" style="margin-bottom:16px">
+<div class="section-title"><h2>Tenant isolation</h2><small>Cumulative since process start</small></div>
+<div class="table-wrap"><table><thead><tr><th>Organization</th><th id="quota-label">Quota / 60s</th><th>Requests</th><th>Admitted</th><th>HTTP 429</th><th>Other</th><th>2xx</th></tr></thead><tbody id="orgs"></tbody></table></div>
+</section>
+<section class="panel">
+<div class="section-title"><h2>Recent HTTP responses</h2><small>Latest 20</small></div>
+<div class="table-wrap"><table><thead><tr><th>Time</th><th>Organization</th><th>Method</th><th>HTTP</th><th>Policy</th><th>Remaining</th><th>Retry-After</th><th>Response ms</th><th>Limiter ms</th></tr></thead><tbody id="events"></tbody></table><div class="empty" id="empty">Send traffic to capture actual HTTP responses.</div></div>
+</section>
+<footer>Demo credentials are public; keep this server on 127.0.0.1. Counts reflect completed API responses, excluding the dashboard and health checks. Percentiles use up to 2,000 retained events in the last 60 seconds. Retry-After is the value captured at rejection, not a live countdown. No external services.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=n=>n==null?'—':Number(n).toLocaleString(undefined,{maximumFractionDigits:3});
+const buttons=[...document.querySelectorAll('button')];
+let busy=false, refreshing=false;
+function cell(tr,x,cls){const td=document.createElement('td');td.textContent=x??'—';if(cls)td.className=cls;tr.append(td)}
+function row(parent){const tr=document.createElement('tr');parent.append(tr);return tr}
+function render(d){
+  for (const key of ['requests','admitted','rate_limited']) $(key).textContent=fmt(d.totals[key]);
+  $('response-p95').textContent=fmt(d.response_p95_ms);
+  $('limiter-p95').textContent=fmt(d.limiter_p95_ms);
+  $('tracked-keys').textContent=fmt(d.store.tracked_keys);
+  $('tracked-events').textContent=fmt(d.store.tracked_events);
+  $('sample-size').textContent=fmt(d.recent_sample_size)+' sampled · 60s';
+  $('quota-label').textContent='Quota / '+d.window_seconds+'s';
+  const latest=d.latest_rejection;
+  if(latest){
+    $('latest-org').textContent=latest.org+' · '+latest.method;
+    $('latest-status').textContent='HTTP '+latest.status;
+    $('latest-policy').textContent='Policy: '+latest.policy;
+    $('latest-retry').textContent='Retry-After: '+latest.retry_after+' seconds (captured)';
+  }else{
+    $('latest-org').textContent='No rejected request yet.';$('latest-status').textContent='—';$('latest-policy').textContent='Policy: —';$('latest-retry').textContent='Retry-After: —';
+  }
+  const chart=$('chart');chart.replaceChildren();
+  const peak=Math.max(1,...d.timeline.map(b=>b.admitted+b.rate_limited+b.other));
+  $('peak-label').textContent='Peak: '+fmt(Math.max(0,...d.timeline.map(b=>b.admitted+b.rate_limited+b.other)))+'/s';
+  for(const b of d.timeline){
+    const bar=document.createElement('div');bar.className='bar';
+    bar.title=new Date(b.second*1000).toLocaleTimeString()+': '+b.admitted+' admitted, '+b.rate_limited+' rejected, '+b.other+' other';
+    for(const [field,cls] of [['admitted','b-allowed'],['rate_limited','b-reject'],['other','b-other']]){
+      const part=document.createElement('span');part.className=cls;part.style.height=(100*b[field]/peak)+'%';bar.append(part)
+    }chart.append(bar);
+  }
+  const orgs=$('orgs');orgs.replaceChildren();
+  for(const org of d.by_org){if(org.org==='unidentified'&&!org.requests)continue;const tr=row(orgs);
+    for(const value of [org.org,fmt(org.quota),fmt(org.requests),fmt(org.admitted),fmt(org.rate_limited),fmt(org.other),fmt(org.http_2xx)])cell(tr,value);
+  }
+  const events=$('events');events.replaceChildren();$('empty').hidden=d.recent_events.length>0;
+  for(const e of d.recent_events){const tr=row(events);cell(tr,new Date(e.timestamp*1000).toLocaleTimeString());
+    cell(tr,e.org);cell(tr,e.method);cell(tr,e.status,e.status===429?'red status-code':e.status<300?'green status-code':'status-code');
+    cell(tr,e.policy);cell(tr,fmt(e.remaining));cell(tr,e.retry_after==null?'—':e.retry_after+'s');cell(tr,fmt(e.response_ms));cell(tr,fmt(e.limiter_ms));
+  }
+}
+async function refresh(){
+  if(refreshing)return;refreshing=true;
+  try{
+    const r=await fetch('/demo/telemetry',{cache:'no-store'});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    render(await r.json());$('connection').classList.remove('offline');$('connection-label').textContent='Live · 0.5s polling';
+  }catch(e){$('connection').classList.add('offline');$('connection-label').textContent='Disconnected'}
+  finally{refreshing=false}
+}
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+async function send(token,method){
+  const r=await fetch('/items',{method,headers:{Authorization:'Bearer '+token},cache:'no-store'});
+  await r.arrayBuffer();return r.status;
+}
+async function batch(token,method,count,width,delay,result,progress){
+  for(let i=0;i<count;i+=width){
+    const statuses=await Promise.all(Array.from({length:Math.min(width,count-i)},()=>send(token,method)));
+    for(const status of statuses){result[status]=(result[status]||0)+1;progress()}
+    if(i+width<count)await pause(delay);
+  }
+}
+async function run(name,total,work){
+  if(busy)return;busy=true;buttons.forEach(b=>b.disabled=true);let done=0;
+  const result={};
+  function progress(){done++;$('run-status').textContent=name+' · '+done+'/'+total+' real HTTP requests completed'}
+  try{await work(result,progress);$('run-status').textContent=name+' · completed: '+Object.entries(result).map(([status,n])=>n+' × HTTP '+status).join(' · ');await refresh()}
+  catch(e){$('run-status').textContent='Request failed: '+e.message}
+  finally{busy=false;buttons.forEach(b=>b.disabled=false)}
+}
+$('burst').onclick=()=>run('Noisy neighbor',580,(r,p)=>Promise.all([
+  batch('demo-premium-key','GET',550,20,150,r,p),
+  batch('demo-standard-key','GET',30,1,140,r,p)
+]));
+$('writes').onclick=()=>run('Write policy',25,(r,p)=>batch('demo-standard-2-key','POST',25,5,200,r,p));
+$('premium').onclick=()=>run('Premium read',1,(r,p)=>batch('demo-premium-key','GET',1,1,0,r,p));
+$('standard').onclick=()=>run('Standard read',1,(r,p)=>batch('demo-standard-key','GET',1,1,0,r,p));
+refresh();setInterval(refresh,500);
+</script>
+</body>
+</html>
