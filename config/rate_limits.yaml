@@ -1,3 +1,5 @@
+# All matching policies and the organization total must pass.
+# Limits count admitted requests in any rolling 60-second window.
 window_seconds: 60
 default_tier: standard
 tiers:
@@ -5,13 +7,25 @@ tiers:
     requests: 100
   premium:
     requests: 500
+organization_tiers:
+  demo-standard: standard
+  demo-standard-2: standard
+  demo-premium: premium
 endpoint_policies:
+  - name: read
+    methods: [GET, HEAD]
+    path_prefix: /
+    requests: 100
+    tier_requests:
+      premium: 500
   - name: write
     methods: [POST, PUT, PATCH, DELETE]
-    path_prefix: /items
+    path_prefix: /
     requests: 20
-  - name: read
-    methods: [GET]
-    path_prefix: /items
-    requests: 100
+    tier_requests:
+      premium: 100
+# Add narrower endpoint policies here if a particular API needs its own quota.
+exempt_paths: [/health]
 max_tracked_keys: 10000
+max_tracked_events: 200000
+cleanup_interval_seconds: 5
